@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>MCP Document Management Tester</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 850px; margin: 30px auto; padding: 0 20px; }
+    button { padding: 8px 14px; margin: 5px 5px 5px 0; cursor: pointer; }
+    input { padding: 7px; width: 280px; }
+    pre { background: #1e1e1e; color: #d4d4d4; padding: 15px; border-radius: 6px; overflow-x: auto; white-space: pre-wrap; }
+    .row { margin: 12px 0; }
+  </style>
+</head>
+<body>
+  <h2>MCP Streamable HTTP Tester (Chrome)</h2>
+
+  <div class="row">
+    <button onclick="initSession()">1. Connect / Initialize Session</button>
+    <span id="status">Not connected</span>
+  </div>
+
+  <div class="row">
+    <button onclick="callTool('get_all_documents', {})">Get All Documents</button>
+    <button onclick="listCapabilities('tools/list')">List Tools</button>
+    <button onclick="listCapabilities('resources/list')">List Resources</button>
+    <button onclick="listCapabilities('prompts/list')">List Prompts</button>
+  </div>
+
+  <div class="row">
+    <input id="docId" placeholder="Paste Document UUID here..." />
+    <button onclick="callTool('get_document', { id: document.getElementById('docId').value })">Get Document</button>
+    <button onclick="getPrompt()">Summarize Prompt</button>
+  </div>
+
+  <pre id="output">Click "1. Connect / Initialize Session" first...</pre>
+
+  <script>
+    let sessionId = null;
+    let reqId = 1;
+
+    async function sendMcp(payload, isNotification = false) {
+      const headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json, text/event-stream'
+      };
+      if (sessionId) headers['Mcp-Session-Id'] = sessionId;
+
+      const res = await fetch('/mcp', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(payload)
+      });
+
+      const newSession = res.headers.get('Mcp-Session-Id');
+      if (newSession) sessionId = newSession;
+
+      if (isNotification) return null;
+      return await res.text();
+    }
+
+    async function initSession() {
+      const out = document.getElementById('output');
+      try {
+        const res = await sendMcp({
+          jsonrpc: '2.0',
+          id: reqId++,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-03-26',
+            capabilities: {},
+            clientInfo: { name: 'chrome-direct', version: '1.0.0' }
+          }
+        });
+
+        await sendMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, true);
+        document.getElementById('status').textContent = `Connected (Session: ${sessionId})`;
+        out.textContent = res;
+      } catch (err) {
+        out.textContent = 'Error: ' + err;
+      }
+    }
+
+    async function listCapabilities(method) {
+      const out = document.getElementById('output');
+      out.textContent = await sendMcp({ jsonrpc: '2.0', id: reqId++, method, params: {} });
+    }
+
+    async function callTool(name, args) {
+      const out = document.getElementById('output');
+      out.textContent = await sendMcp({
+        jsonrpc: '2.0',
+        id: reqId++,
+        method: 'tools/call',
+        params: { name, arguments: args }
+      });
+    }
+
+    async function getPrompt() {
+      const id = document.getElementById('docId').value;
+      const out = document.getElementById('output');
+      out.textContent = await sendMcp({
+        jsonrpc: '2.0',
+        id: reqId++,
+        method: 'prompts/get',
+        params: { name: 'summarize_document', arguments: { documentId: id } }
+      });
+    }
+  </script>
+</body>
+</html>
